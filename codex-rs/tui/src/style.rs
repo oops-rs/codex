@@ -81,8 +81,12 @@ fn status_style_for(
 // Decorative table rules should remain visible without competing with cell content.
 const TABLE_SEPARATOR_FG_ALPHA: f32 = 0.20;
 
+fn uses_ansi_theme() -> bool {
+    crate::render::highlight::with_syntax_theme(|theme| theme.name.as_deref() == Some("ANSI"))
+}
+
 pub fn user_message_style() -> Style {
-    if crate::render::highlight::with_syntax_theme(|theme| theme.name.as_deref() == Some("ANSI")) {
+    if uses_ansi_theme() {
         return Style::default().bg(Color::Reset);
     }
     user_message_style_for(default_bg())
@@ -112,7 +116,7 @@ pub(crate) fn shortcut_hud_style() -> Style {
 
 /// Submitted prompts use the terminal background in ANSI and a lighter fill in other themes.
 pub(crate) fn history_prompt_style() -> Style {
-    if crate::render::highlight::with_syntax_theme(|theme| theme.name.as_deref() == Some("ANSI")) {
+    if uses_ansi_theme() {
         return Style::default().bg(Color::Reset);
     }
     let Some(background) = default_bg() else {
@@ -244,6 +248,9 @@ pub(crate) fn secondary_text_style() -> Style {
 /// Bring a focusable surface closer to the terminal background while keeping its text readable.
 pub(crate) fn quiet_workspace_style() -> Style {
     let base = Style::default().not_bold().not_reversed().not_underlined();
+    if uses_ansi_theme() {
+        return base.fg(Color::Reset).bg(Color::Reset).dim();
+    }
     let Some(bg) = default_bg() else {
         return base.fg(Color::Reset).bg(Color::Reset).dim();
     };
@@ -552,5 +559,47 @@ mod tests {
             ),
             expected
         );
+    }
+
+    #[test]
+    fn ansi_theme_uses_terminal_background_for_prompts_and_quiet_workspace() {
+        let previous = crate::render::highlight::current_syntax_theme();
+        let ansi =
+            crate::render::highlight::resolve_theme_by_name("ansi", /*codex_home*/ None).unwrap();
+        let mocha = crate::render::highlight::resolve_theme_by_name(
+            "catppuccin-mocha",
+            /*codex_home*/ None,
+        )
+        .unwrap();
+        let colors = crate::terminal_probe::DefaultColors {
+            fg: (205, 214, 244),
+            bg: (30, 30, 46),
+        };
+
+        crate::terminal_palette::with_test_default_colors(colors, || {
+            crate::render::highlight::set_syntax_theme(ansi);
+            assert_eq!(user_message_style(), Style::default().bg(Color::Reset));
+            assert_eq!(history_prompt_style(), Style::default().bg(Color::Reset));
+            assert_eq!(
+                quiet_workspace_style(),
+                Style::default()
+                    .not_bold()
+                    .not_reversed()
+                    .not_underlined()
+                    .fg(Color::Reset)
+                    .bg(Color::Reset)
+                    .dim()
+            );
+
+            crate::render::highlight::set_syntax_theme(mocha);
+            assert_eq!(
+                user_message_style().bg,
+                Some(user_message_bg(colors.bg))
+            );
+            assert_ne!(history_prompt_style().bg, Some(Color::Reset));
+            assert_ne!(quiet_workspace_style().bg, Some(Color::Reset));
+        });
+
+        crate::render::highlight::set_syntax_theme(previous);
     }
 }

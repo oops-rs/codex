@@ -427,6 +427,14 @@ pub(super) async fn run_main_inner(
         screen.transcript_mode.is_owned(),
         screen.use_alt_screen,
     );
+    // Prime the syntax theme from bootstrap settings before StartupDraft paints the first frame,
+    // leaving the one-time override initialization in run_ratatui_app to use the final config.
+    if let Some(name) = local_settings.tui.theme.as_deref()
+        && let Some(theme) =
+            crate::render::highlight::resolve_theme_by_name(name, Some(codex_home.as_path()))
+    {
+        crate::render::highlight::set_syntax_theme(theme);
+    }
     let mut startup_draft = startup_draft::StartupDraft::new(
         initialized_terminal,
         terminal_restore_guard,
